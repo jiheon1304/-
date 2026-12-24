@@ -600,8 +600,13 @@
         }
 
         function save() {
-            // 중요(별표) 표시된 항목을 항상 상단으로 정렬 (같은 그룹 내 순서는 유지)
-            todos.sort((a, b) => Number(b.important) - Number(a.important));
+            // 1순위: 완료 항목을 항상 맨 아래로, 2순위: 중요(별표) 항목을 상단으로 정렬
+            todos.sort((a, b) => {
+                if (a.completed !== b.completed) {
+                    return Number(a.completed) - Number(b.completed);
+                }
+                return Number(b.important) - Number(a.important);
+            });
             localStorage.setItem('routineTodos', JSON.stringify(todos));
             render();
         }
@@ -616,8 +621,13 @@
 
         showDate();
         loadWeather();
-        // 초기 로드 시에도 별표 항목이 상단에 오도록 정렬
-        todos.sort((a, b) => Number(b.important) - Number(a.important));
+        // 초기 로드 시에도 완료 항목은 아래, 별표 항목은 위로 정렬
+        todos.sort((a, b) => {
+            if (a.completed !== b.completed) {
+                return Number(a.completed) - Number(b.completed);
+            }
+            return Number(b.important) - Number(a.important);
+        });
         render();
     </script>
 </body>
