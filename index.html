@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>오늘의 루틴 & 할 일 관리</title>
     <style>
+        /* 전체 여백 초기화 및 기본 폰트 설정 (* 오타 수정) */
         * {
             box-sizing: border-box;
             margin: 0;
@@ -35,16 +36,38 @@
         /* 헤더 디자인 */
         header {
             margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
         }
 
         .date-title {
             font-size: 1.4rem;
             font-weight: 700;
             color: #38bdf8;
-            margin-bottom: 6px;
         }
 
-        /* 상단 한 줄 메모/다짐 영역 (실용성 추가) */
+        .weather-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background-color: #1f2937;
+            border: 1px solid #374151;
+            border-radius: 999px;
+            padding: 6px 12px;
+            font-size: 0.85rem;
+            color: #e5e7eb;
+            white-space: nowrap;
+        }
+
+        .weather-badge .weather-temp {
+            font-weight: 700;
+            color: #38bdf8;
+        }
+
+        /* 상단 한 줄 메모/다짐 영역 */
         .memo-box {
             background-color: #1f2937;
             border-left: 4px solid #38bdf8;
@@ -75,6 +98,7 @@
 
         #todo-input {
             flex: 1;
+            min-width: 0;
             background-color: #1f2937;
             border: 1px solid #374151;
             border-radius: 10px;
@@ -99,6 +123,7 @@
             font-weight: 700;
             cursor: pointer;
             transition: background-color 0.2s;
+            flex-shrink: 0;
         }
 
         #add-btn:hover {
@@ -132,6 +157,38 @@
             border-radius: 10px;
             border: 1px solid #374151;
             gap: 10px;
+            cursor: grab;
+            transition: transform 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+        }
+
+        .todo-item:active {
+            cursor: grabbing;
+        }
+
+        .todo-item.dragging {
+            opacity: 0.45;
+            border-style: dashed;
+            border-color: #38bdf8;
+        }
+
+        .todo-item.drag-over {
+            border-top: 2px solid #38bdf8;
+        }
+
+        .drag-handle {
+            color: #4b5563;
+            font-size: 1rem;
+            line-height: 1;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none; /* 모바일에서 핸들을 끌 때 화면 스크롤 방지 */
+            flex-shrink: 0;
+            cursor: grab;
+            padding: 6px 8px 6px 2px; /* 터치하기 편하도록 영역 확대 */
+        }
+
+        .todo-item:hover .drag-handle {
+            color: #9ca3af;
         }
 
         /* 중요 아이템 강조 스타일 */
@@ -145,12 +202,14 @@
             align-items: center;
             gap: 12px;
             flex: 1;
+            min-width: 0;
             cursor: pointer;
         }
 
         .checkbox {
             width: 18px;
             height: 18px;
+            flex-shrink: 0; /* 텍스트가 길어져도 체크박스 크기 유지 */
             border: 2px solid #6b7280;
             border-radius: 5px;
             display: flex;
@@ -161,7 +220,8 @@
 
         .todo-text {
             font-size: 0.95rem;
-            word-break: break-all;
+            word-break: break-word;
+            line-height: 1.4;
         }
 
         /* 완료 상태 */
@@ -188,14 +248,20 @@
             display: flex;
             align-items: center;
             gap: 10px;
+            flex-shrink: 0;
         }
 
         .star-btn {
             background: none;
             border: none;
             color: #4b5563;
-            font-size: 1.1rem;
+            font-size: 1.15rem;
             cursor: pointer;
+            padding: 2px;
+            transition: color 0.15s;
+        }
+        .star-btn:hover {
+            color: #d97706;
         }
         .todo-item.important .star-btn {
             color: #f59e0b; /* 중요 표시되면 노란 별 */
@@ -205,8 +271,11 @@
             background: none;
             border: none;
             color: #4b5563;
-            font-size: 1.2rem;
+            font-size: 1.3rem;
             cursor: pointer;
+            padding: 2px;
+            line-height: 1;
+            transition: color 0.15s;
         }
         .delete-btn:hover {
             color: #ef4444;
@@ -225,6 +294,7 @@
     <div class="app-container">
         <header>
             <div class="date-title" id="date-el">2026년 00월 00일</div>
+            <div class="weather-badge" id="weather-el" title="오늘의 날씨">날씨 불러오는 중...</div>
         </header>
 
         <div class="memo-box">
@@ -233,70 +303,251 @@
 
         <div class="input-section">
             <input type="text" id="todo-input" placeholder="할 일을 입력하세요..." autocomplete="off">
-            <button id="add-btn" onclick="addTodo()">등록</button>
+            <button id="add-btn" type="button">등록</button>
         </div>
 
-        <ul class="todo-list" id="todo-list">
-        </ul>
+        <ul class="todo-list" id="todo-list"></ul>
     </div>
 
     <script>
         const dateEl = document.getElementById('date-el');
+        const weatherEl = document.getElementById('weather-el');
         const todoInput = document.getElementById('todo-input');
+        const addBtn = document.getElementById('add-btn');
         const todoList = document.getElementById('todo-list');
         const memoInput = document.getElementById('memo-input');
 
-        let todos = JSON.parse(localStorage.getItem('routineTodos')) || [];
-        
+        let todos = [];
+        let draggedIndex = null;
+        let touchDragIndex = null;
+        let touchTargetIndex = null;
+        try {
+            todos = JSON.parse(localStorage.getItem('routineTodos')) || [];
+        } catch (e) {
+            todos = [];
+        }
+
         // 상단 메모 불러오기 및 저장 기능
         memoInput.value = localStorage.getItem('todayMemo') || '';
         memoInput.addEventListener('input', () => {
             localStorage.setItem('todayMemo', memoInput.value);
         });
 
-        // 날짜 표기
+        // 오늘 날짜 표기
         function showDate() {
             const today = new Date();
             const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
             dateEl.textContent = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일 (${dayNames[today.getDay()]})`;
         }
 
-        // 리스트 그리기
+        // 날씨 코드(WMO)를 아이콘과 한글 상태로 변환
+        function getWeatherInfo(code) {
+            if (code === 0) return { icon: '☀️', text: '맑음' };
+            if (code <= 2) return { icon: '⛅', text: '구름 조금' };
+            if (code === 3) return { icon: '☁️', text: '흐림' };
+            if (code <= 48) return { icon: '🌫️', text: '안개' };
+            if (code <= 57) return { icon: '🌦️', text: '이슬비' };
+            if (code <= 67) return { icon: '🌧️', text: '비' };
+            if (code <= 77) return { icon: '❄️', text: '눈' };
+            if (code <= 82) return { icon: '🌧️', text: '소나기' };
+            if (code <= 86) return { icon: '🌨️', text: '눈보라' };
+            if (code >= 95) return { icon: '⛈️', text: '뇌우' };
+            return { icon: '🌡️', text: '날씨' };
+        }
+
+        // 오늘 날짜의 날씨 조회 (Open-Meteo 무료 API 사용)
+        async function fetchWeather(lat = 33.2541, lon = 126.5601) {
+            try {
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&timezone=auto`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('날씨 요청 실패');
+                const data = await res.json();
+                const current = data.current_weather;
+                const info = getWeatherInfo(current.weathercode);
+                const temp = Math.round(current.temperature);
+
+                weatherEl.innerHTML = '';
+                const iconSpan = document.createElement('span');
+                iconSpan.textContent = info.icon;
+
+                const textSpan = document.createElement('span');
+                textSpan.textContent = info.text;
+
+                const tempSpan = document.createElement('span');
+                tempSpan.className = 'weather-temp';
+                tempSpan.textContent = `${temp}°C`;
+
+                weatherEl.appendChild(iconSpan);
+                weatherEl.appendChild(textSpan);
+                weatherEl.appendChild(tempSpan);
+            } catch (e) {
+                weatherEl.textContent = '날씨 정보 없음';
+            }
+        }
+
+        // 위치 권한이 허용되면 현재 위치 날씨, 아니면 기본 위치(서귀포) 날씨 표시
+        function loadWeather() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => fetchWeather(pos.coords.latitude, pos.coords.longitude),
+                    () => fetchWeather()
+                );
+            } else {
+                fetchWeather();
+            }
+        }
+
+        // 리스트 렌더링 (드래그 앤 드롭으로 순서 이동 가능)
         function render() {
             todoList.innerHTML = '';
 
             if (todos.length === 0) {
-                todoList.innerHTML = '<li class="empty-msg">오늘 계획한 할 일이 없습니다.</li>';
+                const emptyLi = document.createElement('li');
+                emptyLi.className = 'empty-msg';
+                emptyLi.textContent = '오늘 계획한 할 일이 없습니다.';
+                todoList.appendChild(emptyLi);
                 return;
             }
 
-            // [정렬 조건 변경] 
-            // 1순위: 미완료(위) vs 완료(아래)
-            // 2순위: 중요도 높은 순(★) 위로 배치
-            const sortedTodos = [...todos].sort((a, b) => {
-                if (a.completed !== b.completed) {
-                    return a.completed - b.completed; // false(0)가 true(1)보다 앞으로 옴 (미완료가 위로)
-                }
-                return b.important - a.important; // true(1)가 false(0)보다 앞으로 옴 (중요한 일이 위로)
-            });
-
-            sortedTodos.forEach((todo) => {
-                // 원본 배열에서의 진짜 인덱스 찾기
-                const originalIndex = todos.findIndex(t => t === todo);
-
+            todos.forEach((todo, index) => {
                 const li = document.createElement('li');
                 li.className = `todo-item ${todo.completed ? 'completed' : ''} ${todo.important ? 'important' : ''}`;
-                
-                li.innerHTML = `
-                    <div class="todo-left" onclick="toggleComplete(${originalIndex})">
-                        <div class="checkbox"></div>
-                        <span class="todo-text">${todo.text}</span>
-                    </div>
-                    <div class="todo-right">
-                        <button class="star-btn" onclick="toggleImportant(${originalIndex})">★</button>
-                        <button class="delete-btn" onclick="deleteTodo(${originalIndex})">&times;</button>
-                    </div>
-                `;
+                li.setAttribute('draggable', 'true');
+                li.dataset.index = String(index);
+
+                // 드래그 시작
+                li.addEventListener('dragstart', (e) => {
+                    draggedIndex = index;
+                    li.classList.add('dragging');
+                    e.dataTransfer.effectAllowed = 'move';
+                });
+
+                // 드래그 종료
+                li.addEventListener('dragend', () => {
+                    li.classList.remove('dragging');
+                    document.querySelectorAll('.todo-item').forEach((item) => {
+                        item.classList.remove('drag-over');
+                    });
+                    draggedIndex = null;
+                });
+
+                // 다른 항목 위로 드래그 중
+                li.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (draggedIndex !== null && draggedIndex !== index) {
+                        li.classList.add('drag-over');
+                    }
+                });
+
+                li.addEventListener('dragleave', () => {
+                    li.classList.remove('drag-over');
+                });
+
+                // 드롭 시 배열 순서 변경 및 저장
+                li.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    li.classList.remove('drag-over');
+                    if (draggedIndex === null || draggedIndex === index) return;
+
+                    const movedItem = todos.splice(draggedIndex, 1)[0];
+                    todos.splice(index, 0, movedItem);
+                    draggedIndex = null;
+                    save();
+                });
+
+                // 드래그 핸들
+                const handleSpan = document.createElement('span');
+                handleSpan.className = 'drag-handle';
+                handleSpan.setAttribute('aria-label', '순서 이동');
+                handleSpan.textContent = '⋮⋮';
+
+                // 모바일 터치 드래그 시작 (핸들을 눌렀을 때만 동작)
+                handleSpan.addEventListener('touchstart', (e) => {
+                    touchDragIndex = index;
+                    touchTargetIndex = index;
+                    li.classList.add('dragging');
+                }, { passive: true });
+
+                // 모바일 터치 이동
+                handleSpan.addEventListener('touchmove', (e) => {
+                    if (touchDragIndex === null) return;
+                    e.preventDefault(); // 화면 스크롤 방지
+
+                    const touch = e.touches[0];
+                    const elem = document.elementFromPoint(touch.clientX, touch.clientY);
+                    const targetItem = elem ? elem.closest('.todo-item') : null;
+
+                    document.querySelectorAll('.todo-item').forEach((item) => {
+                        item.classList.remove('drag-over');
+                    });
+
+                    if (targetItem) {
+                        const targetIdx = Number(targetItem.dataset.index);
+                        touchTargetIndex = targetIdx;
+                        if (targetIdx !== touchDragIndex) {
+                            targetItem.classList.add('drag-over');
+                        }
+                    }
+                }, { passive: false });
+
+                // 모바일 터치 종료 시 순서 변경 및 저장
+                handleSpan.addEventListener('touchend', () => {
+                    if (touchDragIndex === null) return;
+
+                    document.querySelectorAll('.todo-item').forEach((item) => {
+                        item.classList.remove('dragging', 'drag-over');
+                    });
+
+                    if (touchTargetIndex !== null && touchTargetIndex !== touchDragIndex) {
+                        const movedItem = todos.splice(touchDragIndex, 1)[0];
+                        todos.splice(touchTargetIndex, 0, movedItem);
+                        save();
+                    }
+
+                    touchDragIndex = null;
+                    touchTargetIndex = null;
+                });
+
+                // 좌측 영역 (체크박스 + 할 일 텍스트)
+                const leftDiv = document.createElement('div');
+                leftDiv.className = 'todo-left';
+                leftDiv.addEventListener('click', () => toggleComplete(index));
+
+                const checkboxDiv = document.createElement('div');
+                checkboxDiv.className = 'checkbox';
+
+                const textSpan = document.createElement('span');
+                textSpan.className = 'todo-text';
+                textSpan.textContent = todo.text;
+
+                leftDiv.appendChild(checkboxDiv);
+                leftDiv.appendChild(textSpan);
+
+                // 우측 영역 (별표 버튼 + 삭제 버튼)
+                const rightDiv = document.createElement('div');
+                rightDiv.className = 'todo-right';
+
+                const starBtn = document.createElement('button');
+                starBtn.type = 'button';
+                starBtn.className = 'star-btn';
+                starBtn.setAttribute('aria-label', '중요 표시');
+                starBtn.textContent = '★';
+                starBtn.addEventListener('click', () => toggleImportant(index));
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.setAttribute('aria-label', '삭제');
+                deleteBtn.textContent = '×';
+                deleteBtn.addEventListener('click', () => deleteTodo(index));
+
+                rightDiv.appendChild(starBtn);
+                rightDiv.appendChild(deleteBtn);
+
+                li.appendChild(handleSpan);
+                li.appendChild(leftDiv);
+                li.appendChild(rightDiv);
                 todoList.appendChild(li);
             });
         }
@@ -318,6 +569,11 @@
 
         function toggleImportant(idx) {
             todos[idx].important = !todos[idx].important;
+            // 중요 표시를 켜면 리스트 맨 위로 이동
+            if (todos[idx].important) {
+                const [item] = todos.splice(idx, 1);
+                todos.unshift(item);
+            }
             save();
         }
 
@@ -331,11 +587,16 @@
             render();
         }
 
-        todoInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') addTodo();
+        // 이벤트 등록 (keypress 대신 keydown 사용)
+        addBtn.addEventListener('click', addTodo);
+        todoInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                addTodo();
+            }
         });
 
         showDate();
+        loadWeather();
         render();
     </script>
 </body>
